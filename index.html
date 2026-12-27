@@ -373,26 +373,26 @@
         </label>
       </div>
 
-      <!-- ✏️ แก้ได้: กล่องชั่วโมง/นาที "ก่อนเข้างาน" — โชว์เฉพาะตอนติ๊กช่องซ้ายด้านบน -->
+      <!-- ✏️ แก้ได้: เวลาที่เข้างานจริง (เลือกได้เฉพาะก่อนเวลาเริ่มงาน) — โชว์เฉพาะตอนติ๊กช่องซ้ายด้านบน -->
       <div class="hoursMinutesRow otTimeRow" id="otBeforeRow" style="display:none;">
         <div>
-          <label>ชั่วโมง (ก่อนเข้างาน)</label>
+          <label>เข้างานเวลา (ชั่วโมง)</label>
           <select id="otBeforeHours"></select>
         </div>
         <div>
-          <label>นาที (ก่อนเข้างาน)</label>
+          <label>เข้างานเวลา (นาที)</label>
           <select id="otBeforeMinutes"></select>
         </div>
       </div>
 
-      <!-- ✏️ แก้ได้: กล่องชั่วโมง/นาที "หลังเลิกงาน" — โชว์เฉพาะตอนติ๊กช่องขวาด้านบน -->
+      <!-- ✏️ แก้ได้: เวลาที่เลิกงานจริง (เลือกได้เฉพาะหลังเวลาเลิกงาน) — โชว์เฉพาะตอนติ๊กช่องขวาด้านบน -->
       <div class="hoursMinutesRow otTimeRow" id="otAfterRow" style="display:none;">
         <div>
-          <label>ชั่วโมง (หลังเลิกงาน)</label>
+          <label>เลิกงานเวลา (ชั่วโมง)</label>
           <select id="otAfterHours"></select>
         </div>
         <div>
-          <label>นาที (หลังเลิกงาน)</label>
+          <label>เลิกงานเวลา (นาที)</label>
           <select id="otAfterMinutes"></select>
         </div>
       </div>
@@ -639,20 +639,33 @@
     }
 
     // ✏️ แก้ได้: ช่วงตัวเลขของ dropdown ชั่วโมง/นาที ในฟอร์มขอ OT
-    function fillSelectRange(selectEl, max) {
-      for (let i = 0; i <= max; i++) {
+    // ⚠️ ห้ามแก้ลอยๆ: ต้องตรงกับ SHIFT_START_HOUR / SHIFT_END_HOUR ใน รหัส.gs — ฟอร์มขอ OT ให้เลือกเวลาจริงได้เฉพาะ
+    // ก่อนเวลาเริ่มงาน และหลังเวลาเลิกงานเท่านั้น (ช่วงเวลางานปกติไม่นับเป็น OT อยู่แล้ว) ถ้าเปลี่ยนเวลางานต้องแก้ทั้ง 2 ไฟล์
+    const SHIFT_START_HOUR = 8;
+    const SHIFT_END_HOUR = 17;
+
+    function fillTimeSelect(selectEl, from, to, withPlaceholder) {
+      selectEl.innerHTML = "";
+      if (withPlaceholder) {
+        const ph = document.createElement("option");
+        ph.value = "";
+        ph.textContent = "--";
+        selectEl.appendChild(ph);
+      }
+      for (let i = from; i <= to; i++) {
         const opt = document.createElement("option");
         opt.value = i;
-        opt.textContent = i;
+        opt.textContent = String(i).padStart(2, "0");
         selectEl.appendChild(opt);
       }
     }
 
+    // ชั่วโมงเริ่มที่ "--" เพื่อบังคับให้เลือกเอง (ไม่ตั้งค่าเริ่มต้นเป็น 00 กันส่งไปโดยได้ OT เต็ม 8 ชม. โดยไม่ตั้งใจ)
     function populateHourMinuteSelects() {
-      fillSelectRange(document.getElementById("otBeforeHours"), 23);
-      fillSelectRange(document.getElementById("otBeforeMinutes"), 59);
-      fillSelectRange(document.getElementById("otAfterHours"), 23);
-      fillSelectRange(document.getElementById("otAfterMinutes"), 59);
+      fillTimeSelect(document.getElementById("otBeforeHours"), 0, SHIFT_START_HOUR - 1, true);
+      fillTimeSelect(document.getElementById("otBeforeMinutes"), 0, 59, false);
+      fillTimeSelect(document.getElementById("otAfterHours"), SHIFT_END_HOUR, 23, true);
+      fillTimeSelect(document.getElementById("otAfterMinutes"), 0, 59, false);
     }
 
     // ✏️ แก้ได้: พฤติกรรมตอนติ๊ก/ไม่ติ๊ก checkbox — โชว์/ซ่อนกล่องชั่วโมงนาทีที่เกี่ยวข้อง
@@ -1611,21 +1624,26 @@
         return;
       }
 
-      // ✏️ แก้ได้: รวมเวลาจากทั้ง 2 ช่วง (ก่อนเข้างาน + หลังเลิกงาน) เป็นยอด OT รวมก่อนส่งไป Apps Script
+      // ✏️ แก้ได้: พนักงานเลือก "เวลาจริง" ที่เข้า/เลิกงาน แล้วระบบคำนวณจำนวนชั่วโมง OT เองจากเวลางานมาตรฐาน
+      // (ก่อนเข้างาน = เวลาเริ่มงาน − เวลาเข้าจริง / หลังเลิกงาน = เวลาเลิกจริง − เวลาเลิกงาน) แล้วรวม 2 ช่วงเป็นยอดเดียวก่อนส่ง
       // ⚠️ ห้ามแก้ลอยๆ: backend (รหัส.gs) ยังรับแค่ "hours"/"minutes" รวมค่าเดียว ถ้าจะแยกเก็บ 2 ยอด ต้องแก้ Apps Script คู่กันด้วย
+      const pad2 = n => String(n).padStart(2, "0");
       let totalMinutes = 0;
       if (beforeChecked) {
-        totalMinutes += (parseInt(document.getElementById("otBeforeHours").value) || 0) * 60
-                      + (parseInt(document.getElementById("otBeforeMinutes").value) || 0);
+        const h = document.getElementById("otBeforeHours").value;
+        if (h === "") { alert("กรุณาเลือกเวลาที่เข้างาน"); return; }
+        const arrive = parseInt(h) * 60 + (parseInt(document.getElementById("otBeforeMinutes").value) || 0);
+        const diff = SHIFT_START_HOUR * 60 - arrive;
+        if (diff <= 0) { alert(`เวลาเข้างานต้องก่อน ${pad2(SHIFT_START_HOUR)}:00 น.`); return; }
+        totalMinutes += diff;
       }
       if (afterChecked) {
-        totalMinutes += (parseInt(document.getElementById("otAfterHours").value) || 0) * 60
-                      + (parseInt(document.getElementById("otAfterMinutes").value) || 0);
-      }
-
-      if (totalMinutes === 0) {
-        alert("กรุณาระบุจำนวนชั่วโมงหรือนาทีอย่างน้อย 1 ค่าในช่องที่ติ๊กไว้");
-        return;
+        const h = document.getElementById("otAfterHours").value;
+        if (h === "") { alert("กรุณาเลือกเวลาที่เลิกงาน"); return; }
+        const leave = parseInt(h) * 60 + (parseInt(document.getElementById("otAfterMinutes").value) || 0);
+        const diff = leave - SHIFT_END_HOUR * 60;
+        if (diff <= 0) { alert(`เวลาเลิกงานต้องหลัง ${pad2(SHIFT_END_HOUR)}:00 น.`); return; }
+        totalMinutes += diff;
       }
 
       const hours = Math.floor(totalMinutes / 60);
