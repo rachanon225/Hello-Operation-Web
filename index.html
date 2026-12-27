@@ -802,10 +802,23 @@
       }
 
       const cardStyle = "border:1px solid #eee; border-radius:10px; padding:12px; margin-bottom:10px;";
+      // ✏️ แก้ได้: รายละเอียดแยกช่วงเวลา OT ในการ์ด — เข้างานก่อนเวลา / เลิกงานช้า (คำขอเก่าที่ไม่มีข้อมูลแยกจะโชว์แค่ยอดรวม)
+      const fmtDuration = min => {
+        const h = Math.floor(min / 60), m = min % 60;
+        return h && m ? `${h} ชม. ${m} นาที` : h ? `${h} ชม.` : `${m} นาที`;
+      };
+      const fmtClock = min => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")} น.`;
+      const otSplitLines = r => {
+        const lines = [];
+        if (r.beforeMinutes > 0) lines.push(`เข้างานก่อนเวลา: ${fmtDuration(r.beforeMinutes)} (เข้า ${fmtClock(SHIFT_START_HOUR * 60 - r.beforeMinutes)})`);
+        if (r.afterMinutes > 0) lines.push(`เลิกงานช้ากว่าเวลา: ${fmtDuration(r.afterMinutes)} (เลิก ${fmtClock(SHIFT_END_HOUR * 60 + r.afterMinutes)})`);
+        return lines.map(t => `<div style="font-size:13px; margin:2px 0;">${t}</div>`).join("");
+      };
       const otCards = otList.map(r => `
         <div class="approvalCard" style="${cardStyle}">
           <div style="font-weight:600;">🕐 OT — ${escapeHtml(r.displayName)}</div>
-          <div style="font-size:13px; margin:4px 0;">วันที่: ${formatDateDMY(r.date)} • จำนวน: ${r.hours} ชม.</div>
+          <div style="font-size:13px; margin:4px 0;">วันที่: ${formatDateDMY(r.date)} • รวม: ${r.hours} ชม.</div>
+          ${otSplitLines(r)}
           <div style="font-size:13px; color:var(--text-muted); margin-bottom:8px;">เหตุผล: ${escapeHtml(r.reason || "-")}</div>
           <div style="display:flex; gap:8px;">
             <button type="button" style="width:auto; padding:6px 14px; background:#16a34a;" onclick="handleApproveClick('web_ot_approve','${r.id}',true,this)">✅ อนุมัติ</button>
@@ -1628,14 +1641,14 @@
       // (ก่อนเข้างาน = เวลาเริ่มงาน − เวลาเข้าจริง / หลังเลิกงาน = เวลาเลิกจริง − เวลาเลิกงาน) แล้วรวม 2 ช่วงเป็นยอดเดียวก่อนส่ง
       // ⚠️ ห้ามแก้ลอยๆ: backend (รหัส.gs) ยังรับแค่ "hours"/"minutes" รวมค่าเดียว ถ้าจะแยกเก็บ 2 ยอด ต้องแก้ Apps Script คู่กันด้วย
       const pad2 = n => String(n).padStart(2, "0");
-      let totalMinutes = 0;
+      let beforeMinutes = 0, afterMinutes = 0; // แยกส่งไปด้วย ไว้โชว์ในการ์ดอนุมัติของแอดมินว่าเข้าก่อน/เลิกช้ากี่นาที
       if (beforeChecked) {
         const h = document.getElementById("otBeforeHours").value;
         if (h === "") { alert("กรุณาเลือกเวลาที่เข้างาน"); return; }
         const arrive = parseInt(h) * 60 + (parseInt(document.getElementById("otBeforeMinutes").value) || 0);
         const diff = SHIFT_START_HOUR * 60 - arrive;
         if (diff <= 0) { alert(`เวลาเข้างานต้องก่อน ${pad2(SHIFT_START_HOUR)}:00 น.`); return; }
-        totalMinutes += diff;
+        beforeMinutes = diff;
       }
       if (afterChecked) {
         const h = document.getElementById("otAfterHours").value;
@@ -1643,8 +1656,9 @@
         const leave = parseInt(h) * 60 + (parseInt(document.getElementById("otAfterMinutes").value) || 0);
         const diff = leave - SHIFT_END_HOUR * 60;
         if (diff <= 0) { alert(`เวลาเลิกงานต้องหลัง ${pad2(SHIFT_END_HOUR)}:00 น.`); return; }
-        totalMinutes += diff;
+        afterMinutes = diff;
       }
+      const totalMinutes = beforeMinutes + afterMinutes;
 
       const hours = Math.floor(totalMinutes / 60);
       const minutes = totalMinutes % 60;
@@ -1667,6 +1681,8 @@
             date: date,
             hours: hours,
             minutes: minutes,
+            beforeMinutes: beforeMinutes,
+            afterMinutes: afterMinutes,
             reason: reason
           }),
           signal: controller.signal
